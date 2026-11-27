@@ -438,7 +438,7 @@ async function status(){ST=await api('/api/status');
   $('#sTotal').textContent=ST.tracks.toLocaleString();$('#sAudio').textContent=ST.audio.toLocaleString();$('#sVideo').textContent=ST.video.toLocaleString();$('#sGenres').textContent=ST.genres;$('#sEvents').textContent=ST.events;
   const s=ST.scan,B=ST.bpm,W=(ST.window||{}).status=='compilando';$('#sideScan').style.display=(s.running||B.running||W)?'':'none';
   $('#sideScan').firstChild.textContent=s.running?'Escaneando… ':B.running?'Calculando BPM… ':'Preparando ventana propia… ';$('#sideN').textContent=s.running?s.found:B.running?`${B.done}/${B.total}`:'';
-  if(status._win=='compilando'&&(ST.window||{}).status=='ok')modal(`<h2>🪟 Ventana propia lista</h2><p class="muted">Desde ahora DJ Selector se abre en su propia ventana. Cierra esta pestaña del navegador y abre la app desde el ícono del <b>Dock</b>.</p><div class="foot"><button class="btn p" onclick="closeModal()">Entendido</button></div>`);
+  if(status._win=='compilando'&&(ST.window||{}).status=='ok')modal(`<h2>🪟 Ventana de DJ Selector actualizada</h2><p class="muted">Para terminar:</p><ol class="steps" style="margin:10px 0"><li><div>Cierra DJ Selector con <b>⌘Q</b> (y cierra esta pestaña si la tienes en el navegador).</div></li><li><div>Ábrela de nuevo desde el ícono del <b>Dock</b>.</div></li><li><div>Si macOS pregunta si <b>DJ Selector</b> puede acceder a archivos de un volumen extraíble o de tus carpetas, pulsa <b>Permitir</b>.</div></li></ol><div class="foot"><button class="btn p" onclick="closeModal()">Entendido</button></div>`);
   status._win=(ST.window||{}).status;
   renderBpmCard();
   const pf=s.per_folder||{};
@@ -468,7 +468,7 @@ function renderBpmCard(){const B=ST.bpm,c=ST.bpm_counts||{};const tag=c.tag||0,a
    <button class="btn p" ${miss?'':'disabled'} onclick="startBpm()">Calcular BPM faltantes (${miss})</button>`}`}
 async function startBpm(ids,force){try{await api('/api/bpm/start',{ids,force});toast('Calculando BPM en segundo plano…');setTimeout(status,300)}catch(e){toast(e.message,1)}}
 async function delFolder(p){await api('/api/folders/delete',{path:p});status()}
-function permModal(){modal(`<h2>🔒 Dar permiso para leer tus discos</h2>
+function permModal(){if(!ST.launchd)return permModalApp();modal(`<h2>🔒 Dar permiso para leer tus discos</h2>
   <p class="muted" style="margin-top:0">macOS bloquea que los programas en segundo plano lean discos externos. Hay que permitirlo una sola vez:</p>
   <ol class="steps" style="margin:14px 0">
    <li><div>Pulsa <b>Abrir Ajustes</b>. Se abrirán dos ventanas: <b>Acceso total al disco</b> (en Ajustes del Sistema) y una del <b>Finder</b> con un ícono llamado <b>Python</b> marcado.</div></li>
@@ -477,6 +477,14 @@ function permModal(){modal(`<h2>🔒 Dar permiso para leer tus discos</h2>
    <li><div>Vuelve aquí y pulsa <b>Ya di el permiso</b>. La app se reinicia y escanea de nuevo.</div></li>
   </ol>
   <div class="foot"><button class="btn" onclick="api('/api/permissions/open',{})">Abrir Ajustes</button><button class="btn p" onclick="permDone()">Ya di el permiso</button></div>`)}
+function permModalApp(){modal(`<h2>🔒 Dar permiso para leer tus discos</h2>
+  <p class="muted" style="margin-top:0">macOS no está dejando que <b>DJ Selector</b> lea el disco. Hay que permitirlo una sola vez:</p>
+  <ol class="steps" style="margin:14px 0">
+   <li><div>Pulsa <b>Abrir Ajustes</b>. Se abrirán <b>Acceso total al disco</b> (en Ajustes del Sistema) y una ventana del <b>Finder</b> con <b>DJ Selector</b> marcado.</div></li>
+   <li><div><b>Arrastra DJ Selector</b> desde el Finder a la lista de <b>Acceso total al disco</b> y verifica que quede <b>activado</b> (azul). Si ya estaba, desactívalo y actívalo de nuevo.</div></li>
+   <li><div>Cierra DJ Selector con <b>⌘Q</b>, ábrela desde el <b>Dock</b> y pulsa <b>Escanear ahora</b>.</div></li>
+  </ol>
+  <div class="foot"><button class="btn" onclick="closeModal()">Cerrar</button><button class="btn p" onclick="api('/api/permissions/open',{})">Abrir Ajustes</button></div>`)}
 async function permDone(){closeModal();toast('Reiniciando y escaneando de nuevo…');await api('/api/restart',{});
   await new Promise(r=>setTimeout(r,2500));for(let i=0;i<60;i++){try{await api('/api/version');break}catch(e){await new Promise(r=>setTimeout(r,500))}}
   await api('/api/scan',{});setTimeout(status,500)}

@@ -6,6 +6,96 @@ import Cocoa
 import WebKit
 
 let appURL = URL(string: "http://localhost:8765/")!
+let env = ProcessInfo.processInfo.environment
+let homeDir = FileManager.default.homeDirectoryForCurrentUser
+let appDir = env["DJ_DIR"] ?? homeDir.appendingPathComponent("Library/Application Support/DJ Selector").path
+let pythonPath = env["DJ_PY"] ?? "/usr/bin/python3"
+
+// El motor (servidor Python) lo arranca esta ventana. Así macOS atribuye el acceso
+// a los discos a "DJ Selector" y muestra el aviso de permiso normal.
+final class Engine {
+    static func whoami(_ done: @escaping (_ up: Bool, _ launchd: Bool) -> Void) {
+        var req = URLRequest(url: URL(string: "http://localhost:8765/api/whoami")!)
+        req.timeoutInterval = 2
+        URLSession.shared.dataTask(with: req) { data, _, error in
+            var up = false
+            var launchd = false
+            if error == nil, let data = data,
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                up = true
+                launchd = (obj["launchd"] as? Bool) ?? false
+            } else if error == nil {
+                up = true
+            }
+            DispatchQueue.main.async { done(up, launchd) }
+        }.resume()
+    }
+
+    static func handover(_ done: @escaping () -> Void) {
+        var req = URLRequest(url: URL(string: "http://localhost:8765/api/handover")!)
+        req.httpMethod = "POST"
+        req.httpBody = "{}".data(using: .utf8)
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 3
+        URLSession.shared.dataTask(with: req) { _, _, _ in
+            DispatchQueue.main.async { Engine.waitDown(tries: 0, done) }
+        }.resume()
+    }
+
+    static func waitDown(tries: Int, _ done: @escaping () -> Void) {
+        Engine.whoami { up, _ in
+            if !up || tries > 40 {
+                done()
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { Engine.waitDown(tries: tries + 1, done) }
+            }
+        }
+    }
+
+    static func start() {
+        let logDir = homeDir.appendingPathComponent(".djselector")
+        try? FileManager.default.createDirectory(at: logDir, withIntermediateDirectories: true)
+        let logURL = logDir.appendingPathComponent("log.txt")
+        if !FileManager.default.fileExists(atPath: logURL.path) {
+            FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: pythonPath)
+        p.arguments = [appDir + "/app.py", "--no-browser"]
+        p.currentDirectoryURL = URL(fileURLWithPath: appDir)
+        var e = env
+        e.removeValue(forKey: "XPC_SERVICE_NAME")
+        e["DJ_CHILD"] = "1"
+        p.environment = e
+        if let h = try? FileHandle(forWritingTo: logURL) {
+            h.seekToEndOfFile()
+            p.standardOutput = h
+            p.standardError = h
+        }
+        do {
+            try p.run()
+        } catch {
+            NSLog("DJ Selector: no se pudo iniciar el motor: \(error)")
+        }
+    }
+
+    /// Deja el motor corriendo como hijo de esta app y luego llama a `ready`.
+    static func ensure(_ ready: @escaping () -> Void) {
+        Engine.whoami { up, launchd in
+            if up && !launchd {
+                ready()
+            } else if up && launchd {
+                Engine.handover {
+                    Engine.start()
+                    ready()
+                }
+            } else {
+                Engine.start()
+                ready()
+            }
+        }
+    }
+}
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
     var window: NSWindow!
@@ -34,7 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.setFrameAutosaveName("DJSelectorMain")   // recuerda tamaño y posición
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        load()
+        Engine.ensure { self.load() }
     }
 
     func load() {
@@ -44,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     // Si el servidor aún está arrancando, reintentar
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         retries += 1
-        if retries < 30 {
+        if retries < 60 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self.load() }
         }
     }

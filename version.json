@@ -1,8 +1,8 @@
 {
-  "version": "2.8",
+  "version": "2.9",
   "notes": [
-    "Detecta cuando macOS no deja leer un disco duro y te guía para dar el permiso",
-    "Muestra cuántos archivos encontró en cada carpeta o disco",
-    "Avisa si un disco está desconectado al escanear"
+    "La ventana de DJ Selector arranca el motor: macOS pedirá permiso para «DJ Selector» al leer tus discos duros (pulsa Permitir)",
+    "Arreglado: «database is locked» al agregar carpetas durante un escaneo",
+    "La ventana propia se compila bien aunque Python corra con Rosetta"
   ]
 }

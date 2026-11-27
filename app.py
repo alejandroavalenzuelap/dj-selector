@@ -12,6 +12,7 @@ import sqlite3
 import struct
 import sys
 import threading
+import time
 import unicodedata
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -308,6 +309,7 @@ def scan(folders):
         md = min_duration(con)
         folders = [os.path.realpath(f) for f in folders]
         blocked = []
+        last_commit = time.monotonic()
 
         def walk_error(err):
             if isinstance(err, PermissionError):
@@ -319,6 +321,9 @@ def scan(folders):
                 SCAN["per_folder"][root] = "desconectado"
                 continue
             for dp, dns, fns in os.walk(root, onerror=walk_error):
+                if con.in_transaction:          # no dejar la base reservada mientras se recorren carpetas
+                    con.commit()
+                    last_commit = time.monotonic()
                 dns[:] = [d for d in dns if not skip_dir(dp, d)]
                 SCAN["current"] = dp
                 for fn in fns:
@@ -344,8 +349,9 @@ def scan(folders):
                         duration=excluded.duration, size=excluded.size, mtime=excluded.mtime, norm=excluded.norm, bitrate=excluded.bitrate""",
                         (str(p), fn, title, artist, genre, bpm, dur, EXTS[ext], st.st_size, st.st_mtime,
                          norm(f"{artist} {title} {p.stem}"), "tag" if bpm else "", br))
-                    if SCAN["found"] % 25 == 0:
+                    if time.monotonic() - last_commit > 0.5:
                         con.commit()
+                        last_commit = time.monotonic()
             if root not in SCAN["per_folder"]:
                 SCAN["per_folder"][root] = SCAN["found"] - before
         SCAN["blocked"] = sorted(set(b for b in blocked if any(b == f or b.startswith(f + "/") for f in folders)))[:20]
@@ -474,9 +480,13 @@ def ensure_packages():
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
 
 
+def under_launchd():
+    return os.environ.get("XPC_SERVICE_NAME") == "local.djselector"
+
+
 def restart_fresh():
     """Reinicio como proceso NUEVO (necesario para que macOS aplique permisos recién dados)."""
-    if sys.platform == "darwin" and os.environ.get("XPC_SERVICE_NAME") == "local.djselector":
+    if sys.platform == "darwin" and under_launchd():
         import subprocess
         def go():
             import time
@@ -503,14 +513,17 @@ WIN = {"status": "", "error": ""}
 LAUNCHER = r"""#!/bin/bash
 PORT=8765
 DIR="$(cd "$(dirname "$0")" && pwd)"
+PLIST="$HOME/Library/LaunchAgents/local.djselector.plist"
 up() { /usr/bin/curl -s -o /dev/null "http://localhost:$PORT/api/status"; }
+if [ -x "$DIR/DJSelectorWin" ] && [ ! -f "$HOME/.djselector/usar-navegador" ]; then
+  export DJ_DIR="$HOME/Library/Application Support/DJ Selector"
+  export DJ_PY="$(/usr/libexec/PlistBuddy -c 'Print :ProgramArguments:0' "$PLIST" 2>/dev/null || echo /usr/bin/python3)"
+  exec "$DIR/DJSelectorWin"
+fi
 if ! up; then
   launchctl load -w "$HOME/Library/LaunchAgents/local.djselector.plist" 2>/dev/null
   launchctl kickstart -k "gui/$(id -u)/local.djselector" 2>/dev/null
   for i in $(seq 1 40); do up && break; sleep 0.25; done
-fi
-if [ -x "$DIR/DJSelectorWin" ] && [ ! -f "$HOME/.djselector/usar-navegador" ]; then
-  exec "$DIR/DJSelectorWin"
 fi
 if up; then
   open "http://localhost:$PORT"
@@ -538,6 +551,13 @@ def build_window_app(force=False):
         return True
     WIN.update(status="compilando", error="")
     cmd = ["xcrun", "swiftc"] if shutil.which("xcrun") else ["swiftc"]
+    try:
+        translated = subprocess.run(["sysctl", "-n", "sysctl.proc_translated"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True).stdout.strip() == "1"
+    except OSError:
+        translated = False
+    if translated:            # Python corre como Intel (Rosetta): compilar para Apple Silicon
+        cmd = ["/usr/bin/arch", "-arm64"] + cmd
     tmp = macos / "DJSelectorWin.nuevo"
     try:
         r = subprocess.run(cmd + ["-O", "-o", str(tmp), str(src), "-framework", "Cocoa", "-framework", "WebKit"],
@@ -814,12 +834,15 @@ class H(BaseHTTPRequestHandler):
                     COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0 GROUP BY 1""").fetchall())
                 return self.send({"scan": SCAN, "tracks": n, "hidden": nh, "folders": folders, "volumes": vols,
                                   "suggest": suggest, "min_dur": min_duration(con), "purge": PURGE,
+                                  "launchd": under_launchd(),
                                   "mutagen": bool(mutagen), "audio": kinds.get("audio", 0),
                                   "video": kinds.get("video", 0), "genres": ng, "events": ne,
                                   "templates": TEMPLATES, "bpm": BPMJ, "bpm_ok": bpmlib.available(),
                                   "bpm_counts": bs, "window": WIN})
             if u.path == "/api/duplicates":
                 return self.send(duplicate_groups(con))
+            if u.path == "/api/whoami":
+                return self.send({"launchd": under_launchd(), "pid": os.getpid()})
             if u.path == "/api/version":
                 return self.send(local_version())
             if u.path == "/api/update/check":
@@ -927,8 +950,21 @@ class H(BaseHTTPRequestHandler):
                 if sys.platform == "darwin":
                     import subprocess
                     subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"])
-                    subprocess.run(["open", "-R", python_app_path()])
-                return self.send({"ok": True, "python": python_app_path()})
+                    target = python_app_path() if under_launchd() or not APP_BUNDLE.exists() else str(APP_BUNDLE)
+                    subprocess.run(["open", "-R", target])
+                return self.send({"ok": True})
+            if u.path == "/api/handover":
+                # La ventana de DJ Selector toma el control: apagar el servicio en segundo plano
+                if under_launchd():
+                    def bye():
+                        import subprocess
+                        time.sleep(0.5)
+                        plist = str(Path.home() / "Library" / "LaunchAgents" / "local.djselector.plist")
+                        subprocess.Popen(["launchctl", "unload", "-w", plist], start_new_session=True)
+                        time.sleep(3)
+                        os._exit(0)
+                    threading.Thread(target=bye, daemon=True).start()
+                return self.send({"ok": True})
             if u.path == "/api/restart":
                 restart_fresh()
                 return self.send({"ok": True})
@@ -1042,6 +1078,16 @@ def main():
         return
     init_db()
     threading.Thread(target=startup_cleanup, daemon=True).start()
+    if os.environ.get("DJ_CHILD"):
+        def first_scan():
+            time.sleep(3)
+            c = db()
+            empty = c.execute("SELECT COUNT(*) FROM tracks").fetchone()[0] == 0
+            folders = [r[0] for r in c.execute("SELECT path FROM folders")]
+            c.close()
+            if empty and folders and not SCAN["running"]:
+                scan(folders)      # al leer el disco, macOS pregunta el permiso para "DJ Selector"
+        threading.Thread(target=first_scan, daemon=True).start()
     threading.Thread(target=build_window_app, daemon=True).start()
     if not mutagen:
         print("Aviso: instala 'mutagen' para leer género/BPM de las etiquetas:  pip3 install mutagen")
