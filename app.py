@@ -39,7 +39,7 @@ UPDATE_DIRS = ("static/",)
 EXTS = {".mp3": "audio", ".m4a": "audio", ".wav": "audio", ".aiff": "audio", ".flac": "audio",
         ".mp4": "video", ".mov": "video", ".m4v": "video"}
 
-SCAN = {"running": False, "found": 0, "current": "", "error": ""}
+SCAN = {"running": False, "found": 0, "current": "", "error": "", "blocked": [], "per_folder": {}}
 BPMJ = {"running": False, "done": 0, "total": 0, "current": "", "errors": 0, "stop": False}
 BPM_LOCK = threading.Lock()
 
@@ -294,15 +294,31 @@ def startup_cleanup():
         traceback.print_exc()
 
 
+def python_app_path():
+    """El programa al que macOS debe dar permiso (Python que usa DJ Selector)."""
+    cand = Path(sys.base_prefix) / "Resources" / "Python.app"
+    return str(cand) if cand.exists() else os.path.realpath(sys.executable)
+
+
 def scan(folders):
-    SCAN.update(running=True, found=0, error="")
+    SCAN.update(running=True, found=0, error="", blocked=[], per_folder={})
     try:
         con = db()
         known = {r["path"]: r["mtime"] for r in con.execute("SELECT path, mtime FROM tracks")}
         md = min_duration(con)
         folders = [os.path.realpath(f) for f in folders]
+        blocked = []
+
+        def walk_error(err):
+            if isinstance(err, PermissionError):
+                blocked.append(getattr(err, "filename", "") or str(err))
+
         for root in folders:
-            for dp, dns, fns in os.walk(root):
+            before = SCAN["found"]
+            if not os.path.exists(root):
+                SCAN["per_folder"][root] = "desconectado"
+                continue
+            for dp, dns, fns in os.walk(root, onerror=walk_error):
                 dns[:] = [d for d in dns if not skip_dir(dp, d)]
                 SCAN["current"] = dp
                 for fn in fns:
@@ -330,9 +346,13 @@ def scan(folders):
                          norm(f"{artist} {title} {p.stem}"), "tag" if bpm else "", br))
                     if SCAN["found"] % 25 == 0:
                         con.commit()
+            if root not in SCAN["per_folder"]:
+                SCAN["per_folder"][root] = SCAN["found"] - before
+        SCAN["blocked"] = sorted(set(b for b in blocked if any(b == f or b.startswith(f + "/") for f in folders)))[:20]
         # quitar archivos que ya no existen (solo dentro de las carpetas escaneadas)
         for r in con.execute("SELECT id, path FROM tracks").fetchall():
-            if any(r["path"].startswith(f) for f in folders) and not os.path.exists(r["path"]):
+            if any(r["path"].startswith(f) for f in folders if not any(b == f for b in SCAN["blocked"])) \
+                    and not os.path.exists(r["path"]):
                 con.execute("DELETE FROM tracks WHERE id=?", (r["id"],))
         con.commit()
         con.close()
@@ -452,6 +472,20 @@ def ensure_packages():
         if r.returncode != 0:
             subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--quiet", pkg],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600)
+
+
+def restart_fresh():
+    """Reinicio como proceso NUEVO (necesario para que macOS aplique permisos recién dados)."""
+    if sys.platform == "darwin" and os.environ.get("XPC_SERVICE_NAME") == "local.djselector":
+        import subprocess
+        def go():
+            import time
+            time.sleep(0.8)
+            subprocess.Popen(["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/local.djselector"],
+                             start_new_session=True)
+        threading.Thread(target=go, daemon=True).start()
+    else:
+        restart_soon()
 
 
 def restart_soon():
@@ -888,6 +922,15 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"ok": True, "purged": n})
             if u.path == "/api/folders/delete":
                 con.execute("DELETE FROM folders WHERE path=?", (b["path"],)); con.commit()
+                return self.send({"ok": True})
+            if u.path == "/api/permissions/open":
+                if sys.platform == "darwin":
+                    import subprocess
+                    subprocess.run(["open", "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"])
+                    subprocess.run(["open", "-R", python_app_path()])
+                return self.send({"ok": True, "python": python_app_path()})
+            if u.path == "/api/restart":
+                restart_fresh()
                 return self.send({"ok": True})
             if u.path == "/api/scan":
                 if not SCAN["running"]:

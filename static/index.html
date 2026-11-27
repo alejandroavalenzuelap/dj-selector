@@ -441,7 +441,12 @@ async function status(){ST=await api('/api/status');
   if(status._win=='compilando'&&(ST.window||{}).status=='ok')modal(`<h2>🪟 Ventana propia lista</h2><p class="muted">Desde ahora DJ Selector se abre en su propia ventana. Cierra esta pestaña del navegador y abre la app desde el ícono del <b>Dock</b>.</p><div class="foot"><button class="btn p" onclick="closeModal()">Entendido</button></div>`);
   status._win=(ST.window||{}).status;
   renderBpmCard();
-  $('#scanBox').innerHTML=s.running?`<div class="progress"><i></i></div><div class="muted" style="font-size:12px">${s.found} archivos · ${esc(s.current)}</div>`:(s.error?`<div class="alert r">${esc(s.error)}</div>`:'');
+  const pf=s.per_folder||{};
+  $('#scanBox').innerHTML=s.running?`<div class="progress"><i></i></div><div class="muted" style="font-size:12px">${s.found} archivos · ${esc(s.current)}</div>`:
+    (s.error?`<div class="alert r">${esc(s.error)}</div>`:'')+
+    ((s.blocked||[]).length?`<div class="alert r" style="display:block"><b>🔒 macOS no dejó leer ${s.blocked.length==1?'una carpeta':s.blocked.length+' carpetas'}.</b> Por eso no aparecen tus canciones de los discos duros.<br><span style="font-size:12px">${s.blocked.slice(0,3).map(esc).join('<br>')}</span><div style="margin-top:10px"><button class="btn p" onclick="permModal()">Dar permiso (2 minutos)</button></div></div>`:'');
+  setTimeout(()=>$$('#folders .folder').forEach(el=>{const f=el.querySelector('span').textContent.split(' ')[0];const v=pf[f];if(v===undefined||el.querySelector('.cnt'))return;
+    el.querySelector('button').insertAdjacentHTML('beforebegin',`<span class="muted cnt" style="font-size:12px;white-space:nowrap">${v==='desconectado'?'⚠ desconectado':v+' archivos'}</span>`)}),0);
   $('#scanBtn').disabled=s.running;
   $('#folders').innerHTML=ST.folders.map(f=>`<div class="folder"><svg><use href="#i-folder"/></svg><span>${esc(f)}</span><button class="ib" data-f="${esc(f)}" onclick="delFolder(this.dataset.f)"><svg><use href="#i-x"/></svg></button></div>`).join('')||'<p class="muted">Todavía no agregas carpetas.</p>';
   $('#vols').innerHTML=(ST.suggest||[]).map(v=>`<span class="vol" data-v="${esc(v.path)}" onclick="addFolder(this.dataset.v)" title="${esc(v.path)}"><svg><use href="#i-folder"/></svg>${esc(v.label)}</span>`).join('')
@@ -463,6 +468,18 @@ function renderBpmCard(){const B=ST.bpm,c=ST.bpm_counts||{};const tag=c.tag||0,a
    <button class="btn p" ${miss?'':'disabled'} onclick="startBpm()">Calcular BPM faltantes (${miss})</button>`}`}
 async function startBpm(ids,force){try{await api('/api/bpm/start',{ids,force});toast('Calculando BPM en segundo plano…');setTimeout(status,300)}catch(e){toast(e.message,1)}}
 async function delFolder(p){await api('/api/folders/delete',{path:p});status()}
+function permModal(){modal(`<h2>🔒 Dar permiso para leer tus discos</h2>
+  <p class="muted" style="margin-top:0">macOS bloquea que los programas en segundo plano lean discos externos. Hay que permitirlo una sola vez:</p>
+  <ol class="steps" style="margin:14px 0">
+   <li><div>Pulsa <b>Abrir Ajustes</b>. Se abrirán dos ventanas: <b>Acceso total al disco</b> (en Ajustes del Sistema) y una del <b>Finder</b> con un ícono llamado <b>Python</b> marcado.</div></li>
+   <li><div><b>Arrastra el ícono Python</b> desde el Finder a la lista de <b>Acceso total al disco</b>. Si te pide tu contraseña o huella, dásela.</div></li>
+   <li><div>Verifica que <b>Python</b> quede con el interruptor <b>activado</b> (azul).</div></li>
+   <li><div>Vuelve aquí y pulsa <b>Ya di el permiso</b>. La app se reinicia y escanea de nuevo.</div></li>
+  </ol>
+  <div class="foot"><button class="btn" onclick="api('/api/permissions/open',{})">Abrir Ajustes</button><button class="btn p" onclick="permDone()">Ya di el permiso</button></div>`)}
+async function permDone(){closeModal();toast('Reiniciando y escaneando de nuevo…');await api('/api/restart',{});
+  await new Promise(r=>setTimeout(r,2500));for(let i=0;i<60;i++){try{await api('/api/version');break}catch(e){await new Promise(r=>setTimeout(r,500))}}
+  await api('/api/scan',{});setTimeout(status,500)}
 async function addFolder(path){try{await api('/api/folders',{path});$('#fPath').value='';await status();toast('Carpeta agregada. Pulsa Escanear ahora.')}catch(e){toast(e.message,1)}}
 $('#fAdd').onclick=()=>addFolder($('#fPath').value);
 function renderFilterCard(){const el=$('#filterCard');if(!el||el.contains(document.activeElement))return;

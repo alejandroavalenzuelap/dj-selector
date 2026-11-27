@@ -1,6 +1,8 @@
 {
-  "version": "2.7",
+  "version": "2.8",
   "notes": [
-    "Exportar a Serato: crea también la carpeta principal «DJ Selector» en cada disco duro"
+    "Detecta cuando macOS no deja leer un disco duro y te guía para dar el permiso",
+    "Muestra cuántos archivos encontró en cada carpeta o disco",
+    "Avisa si un disco está desconectado al escanear"
   ]
 }
