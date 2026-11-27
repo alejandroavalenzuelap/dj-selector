@@ -45,13 +45,14 @@ BPM_LOCK = threading.Lock()
 
 
 def db():
-    con = sqlite3.connect(DB_PATH)
+    con = sqlite3.connect(DB_PATH, timeout=30)
     con.row_factory = sqlite3.Row
     return con
 
 
 def init_db():
     with db() as con:
+        con.execute("PRAGMA journal_mode=WAL")   # permite leer/guardar mientras se escanea
         con.executescript("""
         CREATE TABLE IF NOT EXISTS tracks(
             id INTEGER PRIMARY KEY, path TEXT UNIQUE, filename TEXT, title TEXT, artist TEXT,
@@ -201,7 +202,7 @@ def scan(folders):
                         duration=excluded.duration, size=excluded.size, mtime=excluded.mtime, norm=excluded.norm, bitrate=excluded.bitrate""",
                         (str(p), fn, title, artist, genre, bpm, dur, EXTS[ext], st.st_size, st.st_mtime,
                          norm(f"{artist} {title} {p.stem}"), "tag" if bpm else "", br))
-                    if SCAN["found"] % 200 == 0:
+                    if SCAN["found"] % 25 == 0:
                         con.commit()
         # quitar archivos que ya no existen (solo dentro de las carpetas escaneadas)
         for r in con.execute("SELECT id, path FROM tracks").fetchall():
@@ -762,6 +763,9 @@ class H(BaseHTTPRequestHandler):
                 return self.send({"ok": True})
             self.send({"error": "no encontrado"}, 404)
         except Exception as e:
+            import traceback
+            traceback.print_exc()
+            sys.stderr.flush()
             self.send({"error": str(e)}, 500)
         finally:
             con.close()

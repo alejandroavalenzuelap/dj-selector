@@ -1,8 +1,8 @@
 {
-  "version": "2.2",
+  "version": "2.3",
   "notes": [
-    "Botón para actualizar la app con un clic",
-    "BPM automático para canciones que no lo traen",
-    "Eliminar duplicados (van a la Papelera, recuperables)"
+    "Arreglado: el botón «Crear evento» no hacía nada",
+    "Avisos en pantalla cuando algo falla",
+    "La app ya no se traba al guardar mientras escanea un disco grande"
   ]
 }

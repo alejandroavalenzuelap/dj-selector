@@ -410,6 +410,8 @@ const MONTHS=['ENE','FEB','MAR','ABR','MAY','JUN','JUL','AGO','SEP','OCT','NOV',
 const TYPE_COL={Matrimonio:'#f472b6',Cumpleaños:'#fbbf24',Corporativo:'#22d3ee',Fiesta:'#8b5cf6',Otro:'#34d399'};
 let ST={},events=[],cur=null,curData=null,sel=new Set(),genre='',tracksCache=[];
 
+window.addEventListener('unhandledrejection',e=>{toast('⚠ '+(e.reason&&e.reason.message||'Ocurrió un error'),1)});
+window.addEventListener('error',e=>{toast('⚠ '+(e.message||'Ocurrió un error'),1)});
 function toast(m,err){const t=$('#toast');t.textContent=m;t.className='toast on'+(err?' err':'');clearTimeout(t._t);t._t=setTimeout(()=>t.className='toast',3500)}
 function modal(html){$('#mbox').innerHTML=html;$('#modal').classList.add('on');setTimeout(()=>$('#mbox input')?.focus(),50)}
 function closeModal(){$('#modal').classList.remove('on')}
@@ -508,8 +510,9 @@ function eventForm(e={}){const types=Object.keys(ST.templates||{Matrimonio:1});r
   </div>
   <label class="f">Notas<textarea id="fNotes" rows="3" placeholder="Pedidos especiales, estilo, lo que no les gusta…">${esc(e.notes||'')}</textarea></label>`}
 const formVals=()=>({name:$('#fName').value||'Evento',type:$('#fType').value,date:$('#fDate').value,client:$('#fClient').value,phone:$('#fPhone').value,venue:$('#fVenue').value,time:$('#fTime').value,notes:$('#fNotes').value});
-function newEventModal(){modal(`<h2>Nuevo evento</h2>${eventForm()}<p class="muted" style="font-size:12px;margin:0">Los momentos del evento se crean según el tipo; luego puedes editarlos.</p><div class="foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn p" onclick="createEvent()">Crear evento</button></div>`)}
-async function createEvent(){const r=await api('/api/events',formVals());closeModal();await loadEvents();status();go('events');openEvent(r.id);toast('Evento creado')}
+function newEventModal(){modal(`<h2>Nuevo evento</h2>${eventForm()}<p class="muted" style="font-size:12px;margin:0">Los momentos del evento se crean según el tipo; luego puedes editarlos.</p><div class="foot"><button class="btn" onclick="closeModal()">Cancelar</button><button class="btn p" onclick="crearEvento()">Crear evento</button></div>`)}
+async function crearEvento(){const btn=$('#mbox .btn.p');if(btn){btn.disabled=true;btn.textContent='Creando…'}
+  let r;try{r=await api('/api/events',formVals())}catch(e){if(btn){btn.disabled=false;btn.textContent='Crear evento'}throw e}closeModal();await loadEvents();status();go('events');openEvent(r.id);toast('Evento creado')}
 
 let evTab='set';
 async function openEvent(id,keepTab){if(!keepTab)evTab='set';cur=id;go2Detail();curData=await api('/api/events/'+id);renderEvent()}
