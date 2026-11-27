@@ -1,7 +1,10 @@
 {
-  "version": "2.5",
+  "version": "2.6",
   "notes": [
-    "Quitar canciones de la biblioteca, una a una o seleccionando varias (los archivos siguen en tu disco)",
-    "Pestaña «Quitadas de la biblioteca» para restaurarlas, y botón «Deshacer»"
+    "Ignora sonidos del sistema y de las aplicaciones al escanear (clics, alertas, efectos)",
+    "Ignora archivos cortos (menos de 60 s, ajustable en Discos → Filtros del escaneo)",
+    "Limpia sola lo que ya había entrado: solo de la biblioteca, tus archivos no se tocan",
+    "Botones rápidos para agregar Música, Descargas y discos externos",
+    "Arreglado: «Buscar lista» fallaba con algunas palabras cortas"
   ]
 }

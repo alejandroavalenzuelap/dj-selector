@@ -371,7 +371,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
   <div class="ph"><div><h1>Discos y carpetas</h1><p>Dónde la app busca tus MP3 y MP4. El escaneo solo lee tus archivos; únicamente se mueve algo a la Papelera si tú lo confirmas en Duplicados.</p></div></div>
   <div class="grid2">
     <div class="card">
-      <h3>Discos conectados</h3>
+      <h3>Agregar rápido</h3>
       <div class="row" id="vols"></div>
       <h3 style="margin-top:22px">Carpetas a escanear</h3>
       <div class="row" style="margin-bottom:12px"><input id="fPath" placeholder="/Volumes/MiDisco/Musica" style="flex:1"><button class="btn" id="fAdd"><svg><use href="#i-plus"/></svg>Agregar</button></div>
@@ -380,10 +380,11 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
       <button class="btn p" id="scanBtn" style="margin-top:12px"><svg><use href="#i-search"/></svg>Escanear ahora</button>
     </div>
     <div class="card" id="bpmCard"></div>
+    <div class="card" id="filterCard"></div>
     <div class="card">
       <h3>Cómo funciona</h3>
       <ol class="steps">
-        <li><div>Toca un <b>disco conectado</b> o escribe la ruta de una carpeta, y pulsa <b>Agregar</b>.</div></li>
+        <li><div>En <b>Agregar rápido</b>, toca <b>Música</b>, <b>Descargas</b> o tu disco externo (o escribe la ruta de una carpeta). Evita escanear el disco completo del Mac.</div></li>
         <li><div>Pulsa <b>Escanear</b>. Se leen título, artista, género y BPM de las etiquetas (los mismos que usa Serato). Si una canción no trae BPM, la app lo <b>calcula sola</b>.</div></li>
         <li><div>Crea un <b>evento</b>: trae momentos según el tipo (Recepción, Vals, Fiesta…).</div></li>
         <li><div>Agrega temas desde la <b>Biblioteca</b> o pegando la lista del cliente en <b>Buscar lista</b>.</div></li>
@@ -443,7 +444,12 @@ async function status(){ST=await api('/api/status');
   $('#scanBox').innerHTML=s.running?`<div class="progress"><i></i></div><div class="muted" style="font-size:12px">${s.found} archivos · ${esc(s.current)}</div>`:(s.error?`<div class="alert r">${esc(s.error)}</div>`:'');
   $('#scanBtn').disabled=s.running;
   $('#folders').innerHTML=ST.folders.map(f=>`<div class="folder"><svg><use href="#i-folder"/></svg><span>${esc(f)}</span><button class="ib" data-f="${esc(f)}" onclick="delFolder(this.dataset.f)"><svg><use href="#i-x"/></svg></button></div>`).join('')||'<p class="muted">Todavía no agregas carpetas.</p>';
-  $('#vols').innerHTML=ST.volumes.map(v=>`<span class="vol" data-v="${esc(v)}" onclick="$('#fPath').value=this.dataset.v"><svg><use href="#i-disk"/></svg>${esc(v.split('/').pop())}</span>`).join('')||'<span class="muted">No se detectan discos en /Volumes.</span>';
+  $('#vols').innerHTML=(ST.suggest||[]).map(v=>`<span class="vol" data-v="${esc(v.path)}" onclick="addFolder(this.dataset.v)" title="${esc(v.path)}"><svg><use href="#i-folder"/></svg>${esc(v.label)}</span>`).join('')
+    +ST.volumes.map(v=>`<span class="vol" data-v="${esc(v)}" onclick="addFolder(this.dataset.v)" title="Disco externo"><svg><use href="#i-disk"/></svg>${esc(v.split('/').pop())}</span>`).join('')
+    +'<div class="muted" style="font-size:12px;width:100%;margin-top:4px">Toca una carpeta o disco externo para agregarlo. Para el disco del Mac, mejor elige carpetas (Música, Descargas…) en vez del disco completo.</div>';
+  $$('#folders .folder').forEach(el=>{if(el.querySelector('span').textContent=='/')el.querySelector('span').innerHTML='/ <span class="flag dup">TODO EL DISCO DEL MAC</span>'});
+  renderFilterCard();
+  if(ST.purge&&ST.purge.n&&ST.purge.ts!=status._purge){if(status._purge!==undefined||Date.now()/1000-ST.purge.ts<120)toast(`🧹 Se quitaron ${ST.purge.n} sonidos del sistema o archivos muy cortos de la biblioteca (siguen en tu disco)`);status._purge=ST.purge.ts}
   if(!ST.mutagen)$('#scanBox').innerHTML+='<div class="alert r">Falta instalar <b>mutagen</b> para leer género y BPM. Ejecuta el instalador de nuevo.</div>';
   if(s.running||B.running||W){clearTimeout(status._t);status._t=setTimeout(()=>{status();if($('#p-lib').classList.contains('on'))loadTracks()},1500)}
   else if(status._was){status._was=0;refreshView()}
@@ -457,7 +463,16 @@ function renderBpmCard(){const B=ST.bpm,c=ST.bpm_counts||{};const tag=c.tag||0,a
    <button class="btn p" ${miss?'':'disabled'} onclick="startBpm()">Calcular BPM faltantes (${miss})</button>`}`}
 async function startBpm(ids,force){try{await api('/api/bpm/start',{ids,force});toast('Calculando BPM en segundo plano…');setTimeout(status,300)}catch(e){toast(e.message,1)}}
 async function delFolder(p){await api('/api/folders/delete',{path:p});status()}
-$('#fAdd').onclick=async()=>{try{await api('/api/folders',{path:$('#fPath').value});$('#fPath').value='';status();toast('Carpeta agregada. Pulsa Escanear.')}catch(e){toast(e.message,1)}};
+async function addFolder(path){try{await api('/api/folders',{path});$('#fPath').value='';await status();toast('Carpeta agregada. Pulsa Escanear ahora.')}catch(e){toast(e.message,1)}}
+$('#fAdd').onclick=()=>addFolder($('#fPath').value);
+function renderFilterCard(){const el=$('#filterCard');if(!el||el.contains(document.activeElement))return;
+  el.innerHTML=`<h3>Filtros del escaneo</h3>
+   <p class="muted" style="margin:0 0 12px;font-size:13px">La app ignora sola las carpetas del sistema y de las aplicaciones (sonidos de clic, alertas, efectos). Además ignora los archivos más cortos que:</p>
+   <div class="row"><input id="minDur" type="number" min="0" max="600" step="5" value="${ST.min_dur??60}" style="width:90px"><span class="muted">segundos</span>
+   <button class="btn" onclick="saveMinDur()">Guardar y limpiar</button></div>
+   <p class="muted" style="margin:10px 0 0;font-size:12px">Lo que se filtra solo se quita de la biblioteca: tus archivos no se tocan.</p>`}
+async function saveMinDur(){const r=await api('/api/settings',{min_dur:$('#minDur').value});document.activeElement.blur();await status();loadTracks();
+  toast(r.purged?`🧹 Se quitaron ${r.purged} archivos de la biblioteca`:'Filtro guardado. No había nada que limpiar.')}
 $('#scanBtn').onclick=async()=>{await api('/api/scan',{});toast('Escaneo iniciado');setTimeout(status,300)};
 
 /* ---------- biblioteca ---------- */

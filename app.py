@@ -62,6 +62,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS event_tracks(
             id INTEGER PRIMARY KEY, event_id INTEGER, track_id INTEGER, pos INTEGER, section TEXT);
         CREATE TABLE IF NOT EXISTS folders(path TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
         """)
         tcols = {r[1] for r in con.execute("PRAGMA table_info(tracks)")}
         for c, typ in (("bpm_src", "TEXT DEFAULT ''"), ("bitrate", "INTEGER"), ("hidden", "INTEGER DEFAULT 0")):
@@ -172,14 +173,137 @@ def read_meta(p: Path):
     return title, artist, genre, bpm, duration, bitrate
 
 
+# ---------- Filtros del escaneo (sonidos del sistema, archivos cortos) ----------
+HOME_DIR = str(Path.home())
+SYSTEM_PREFIXES = ("/System/", "/Library/", "/Applications/", "/private/", "/usr/", "/bin/", "/sbin/",
+                   "/opt/", "/cores/", "/dev/",
+                   HOME_DIR + "/Library/", HOME_DIR + "/.Trash/", HOME_DIR + "/Applications/")
+PACKAGE_EXTS = (".app", ".bundle", ".framework", ".plugin", ".kext", ".appex", ".prefpane", ".saver",
+                ".photoslibrary", ".photolibrary", ".aplibrary", ".imovielibrary", ".fcpbundle",
+                ".tvlibrary", ".xcarchive", ".component", ".vst", ".vst3", ".logicx", ".band", ".xpc")
+SKIP_NAMES = {"node_modules", "__MACOSX", "_Serato_", "_Serato_Backup"}
+PURGE = {"n": 0, "ts": 0}
+
+
+def get_setting(con, k, default=None):
+    r = con.execute("SELECT v FROM settings WHERE k=?", (k,)).fetchone()
+    return r[0] if r else default
+
+
+def min_duration(con):
+    try:
+        return float(get_setting(con, "min_dur", "60"))
+    except ValueError:
+        return 60.0
+
+
+def is_system_path(path):
+    path = str(path)
+    if (path + "/").startswith(SYSTEM_PREFIXES) or path.startswith(SYSTEM_PREFIXES):
+        return True
+    for part in path.split("/"):
+        low = part.lower()
+        if low.endswith(PACKAGE_EXTS) or part in SKIP_NAMES:
+            return True
+    return False
+
+
+def skip_dir(dp, name):
+    if name.startswith(".") or name in SKIP_NAMES or name.lower().endswith(PACKAGE_EXTS):
+        return True
+    full = os.path.join(dp, name)
+    if dp == "/" and name == "Volumes":      # los discos externos se agregan aparte
+        return True
+    return is_system_path(full)
+
+
+def is_junk(path, duration, size, min_dur):
+    if is_system_path(path):
+        return True
+    if duration:
+        return duration < min_dur
+    return (size or 0) < 400_000          # sin duración conocida: archivos muy pequeños
+
+
+def root_aliases():
+    """En macOS /Volumes/Macintosh HD apunta a "/": devolver esos prefijos."""
+    out = []
+    vol = Path("/Volumes")
+    if vol.exists():
+        for v in vol.iterdir():
+            try:
+                if os.path.realpath(v) == "/":
+                    out.append(str(v) + "/")
+            except OSError:
+                pass
+    return out
+
+
+def normalize_paths():
+    """Convierte rutas /Volumes/Macintosh HD/... en /... (evita duplicados y arregla Serato)."""
+    aliases = root_aliases()
+    if not aliases:
+        return
+    con = db()
+    for (f,) in con.execute("SELECT path FROM folders").fetchall():
+        rp = os.path.realpath(f)
+        if rp != f:
+            con.execute("DELETE FROM folders WHERE path=?", (f,))
+            con.execute("INSERT OR IGNORE INTO folders VALUES(?)", (rp,))
+    for a in aliases:
+        rows = con.execute("SELECT id, path FROM tracks WHERE path LIKE ?", (a.replace("%", "") + "%",)).fetchall()
+        for r in rows:
+            newp = "/" + r["path"][len(a):]
+            other = con.execute("SELECT id FROM tracks WHERE path=?", (newp,)).fetchone()
+            if other:
+                con.execute("UPDATE event_tracks SET track_id=? WHERE track_id=?", (other["id"], r["id"]))
+                con.execute("DELETE FROM tracks WHERE id=?", (r["id"],))
+            else:
+                con.execute("UPDATE tracks SET path=? WHERE id=?", (newp, r["id"]))
+    con.commit()
+    con.close()
+
+
+def purge_junk():
+    """Quita de la biblioteca (no del disco) los sonidos del sistema y archivos demasiado cortos."""
+    import time
+    con = db()
+    md = min_duration(con)
+    used = {r[0] for r in con.execute("SELECT DISTINCT track_id FROM event_tracks")}
+    n = 0
+    for r in con.execute("SELECT id, path, duration, size FROM tracks WHERE COALESCE(hidden,0)=0").fetchall():
+        if is_junk(r["path"], r["duration"], r["size"], md):
+            if r["id"] in used:
+                con.execute("UPDATE tracks SET hidden=1 WHERE id=?", (r["id"],))
+            else:
+                con.execute("DELETE FROM tracks WHERE id=?", (r["id"],))
+            n += 1
+    con.commit()
+    con.close()
+    if n:
+        PURGE.update(n=n, ts=time.time())
+    return n
+
+
+def startup_cleanup():
+    try:
+        normalize_paths()
+        purge_junk()
+    except Exception:
+        import traceback
+        traceback.print_exc()
+
+
 def scan(folders):
     SCAN.update(running=True, found=0, error="")
     try:
         con = db()
         known = {r["path"]: r["mtime"] for r in con.execute("SELECT path, mtime FROM tracks")}
+        md = min_duration(con)
+        folders = [os.path.realpath(f) for f in folders]
         for root in folders:
             for dp, dns, fns in os.walk(root):
-                dns[:] = [d for d in dns if not d.startswith((".", "_Serato"))]
+                dns[:] = [d for d in dns if not skip_dir(dp, d)]
                 SCAN["current"] = dp
                 for fn in fns:
                     ext = os.path.splitext(fn)[1].lower()
@@ -194,6 +318,8 @@ def scan(folders):
                     if known.get(str(p)) == st.st_mtime:
                         continue
                     title, artist, genre, bpm, dur, br = read_meta(p)
+                    if is_junk(str(p), dur, st.st_size, md):
+                        continue
                     con.execute("""INSERT INTO tracks(path,filename,title,artist,genre,bpm,duration,kind,size,mtime,norm,bpm_src,bitrate)
                         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET
                         title=excluded.title, artist=excluded.artist, genre=excluded.genre,
@@ -210,6 +336,7 @@ def scan(folders):
                 con.execute("DELETE FROM tracks WHERE id=?", (r["id"],))
         con.commit()
         con.close()
+        purge_junk()
     except Exception as e:
         SCAN["error"] = str(e)
     finally:
@@ -473,8 +600,9 @@ def find_matches(line, limit=5):
     rows = con.execute("SELECT * FROM tracks WHERE COALESCE(hidden,0)=0 AND " + " AND ".join(["norm LIKE ?"] * len(words)),
                        [f"%{w}%" for w in words]).fetchall()
     if not rows:  # búsqueda difusa más amplia
-        rows = con.execute("SELECT * FROM tracks WHERE COALESCE(hidden,0)=0 AND (" + " OR ".join(["norm LIKE ?"] * len(words)) + ")",
-                           [f"%{w}%" for w in words if len(w) > 2] or ["%"]).fetchall()[:3000]
+        loose = [w for w in words if len(w) > 2] or words
+        rows = con.execute("SELECT * FROM tracks WHERE COALESCE(hidden,0)=0 AND (" + " OR ".join(["norm LIKE ?"] * len(loose)) + ")",
+                           [f"%{w}%" for w in loose]).fetchall()[:3000]
     con.close()
     def score(r):
         cands = [norm(f"{r['artist']} {r['title']}"), norm(r["title"]), norm(r["filename"])]
@@ -635,13 +763,20 @@ class H(BaseHTTPRequestHandler):
                 n = con.execute("SELECT COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0").fetchone()[0]
                 nh = con.execute("SELECT COUNT(*) FROM tracks WHERE hidden=1").fetchone()[0]
                 folders = [r[0] for r in con.execute("SELECT path FROM folders")]
-                vols = sorted(str(p) for p in Path("/Volumes").glob("*")) if Path("/Volumes").exists() else []
+                aliases = root_aliases()
+                vols = sorted(str(p) for p in Path("/Volumes").glob("*")
+                              if str(p) + "/" not in aliases) if Path("/Volumes").exists() else []
+                suggest = [{"label": lbl, "path": str(Path.home() / d)} for lbl, d in
+                           (("Música", "Music"), ("Descargas", "Downloads"), ("Escritorio", "Desktop"),
+                            ("Documentos", "Documents"), ("Películas", "Movies"))
+                           if (Path.home() / d).is_dir()]
                 kinds = dict(con.execute("SELECT kind, COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0 GROUP BY kind").fetchall())
                 ng = con.execute("SELECT COUNT(DISTINCT genre) FROM tracks WHERE COALESCE(genre,'')<>'' AND COALESCE(hidden,0)=0").fetchone()[0]
                 ne = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
                 bs = dict(con.execute("""SELECT CASE WHEN bpm IS NULL THEN 'missing' ELSE COALESCE(NULLIF(bpm_src,''),'tag') END,
                     COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0 GROUP BY 1""").fetchall())
                 return self.send({"scan": SCAN, "tracks": n, "hidden": nh, "folders": folders, "volumes": vols,
+                                  "suggest": suggest, "min_dur": min_duration(con), "purge": PURGE,
                                   "mutagen": bool(mutagen), "audio": kinds.get("audio", 0),
                                   "video": kinds.get("video", 0), "genres": ng, "events": ne,
                                   "templates": TEMPLATES, "bpm": BPMJ, "bpm_ok": bpmlib.available(),
@@ -738,8 +873,16 @@ class H(BaseHTTPRequestHandler):
                 p = os.path.expanduser(b.get("path", "").strip())
                 if not os.path.isdir(p):
                     return self.send({"error": f"No existe la carpeta: {p}"}, 400)
+                p = os.path.realpath(p)
                 con.execute("INSERT OR IGNORE INTO folders VALUES(?)", (p,)); con.commit()
                 return self.send({"ok": True})
+            if u.path == "/api/settings":
+                if "min_dur" in b:
+                    v = max(0.0, min(600.0, float(b["min_dur"] or 0)))
+                    con.execute("INSERT OR REPLACE INTO settings VALUES('min_dur', ?)", (str(v),))
+                    con.commit()
+                n = purge_junk()
+                return self.send({"ok": True, "purged": n})
             if u.path == "/api/folders/delete":
                 con.execute("DELETE FROM folders WHERE path=?", (b["path"],)); con.commit()
                 return self.send({"ok": True})
@@ -852,6 +995,7 @@ def main():
         print("✔ Ventana propia creada" if ok else "⚠ No se pudo crear la ventana propia: se usará el navegador")
         return
     init_db()
+    threading.Thread(target=startup_cleanup, daemon=True).start()
     threading.Thread(target=build_window_app, daemon=True).start()
     if not mutagen:
         print("Aviso: instala 'mutagen' para leer género/BPM de las etiquetas:  pip3 install mutagen")
