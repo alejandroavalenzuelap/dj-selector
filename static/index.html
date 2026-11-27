@@ -426,17 +426,19 @@ $$('#nav a').forEach(a=>a.onclick=()=>go(a.dataset.p));
 async function status(){ST=await api('/api/status');
   $('#nLib').textContent=ST.tracks;$('#nEv').textContent=ST.events;
   $('#sTotal').textContent=ST.tracks.toLocaleString();$('#sAudio').textContent=ST.audio.toLocaleString();$('#sVideo').textContent=ST.video.toLocaleString();$('#sGenres').textContent=ST.genres;$('#sEvents').textContent=ST.events;
-  const s=ST.scan,B=ST.bpm;$('#sideScan').style.display=(s.running||B.running)?'':'none';
-  $('#sideScan').firstChild.textContent=s.running?'Escaneando… ':'Calculando BPM… ';$('#sideN').textContent=s.running?s.found:`${B.done}/${B.total}`;
+  const s=ST.scan,B=ST.bpm,W=(ST.window||{}).status=='compilando';$('#sideScan').style.display=(s.running||B.running||W)?'':'none';
+  $('#sideScan').firstChild.textContent=s.running?'Escaneando… ':B.running?'Calculando BPM… ':'Preparando ventana propia… ';$('#sideN').textContent=s.running?s.found:B.running?`${B.done}/${B.total}`:'';
+  if(status._win=='compilando'&&(ST.window||{}).status=='ok')modal(`<h2>🪟 Ventana propia lista</h2><p class="muted">Desde ahora DJ Selector se abre en su propia ventana. Cierra esta pestaña del navegador y abre la app desde el ícono del <b>Dock</b>.</p><div class="foot"><button class="btn p" onclick="closeModal()">Entendido</button></div>`);
+  status._win=(ST.window||{}).status;
   renderBpmCard();
   $('#scanBox').innerHTML=s.running?`<div class="progress"><i></i></div><div class="muted" style="font-size:12px">${s.found} archivos · ${esc(s.current)}</div>`:(s.error?`<div class="alert r">${esc(s.error)}</div>`:'');
   $('#scanBtn').disabled=s.running;
   $('#folders').innerHTML=ST.folders.map(f=>`<div class="folder"><svg><use href="#i-folder"/></svg><span>${esc(f)}</span><button class="ib" data-f="${esc(f)}" onclick="delFolder(this.dataset.f)"><svg><use href="#i-x"/></svg></button></div>`).join('')||'<p class="muted">Todavía no agregas carpetas.</p>';
   $('#vols').innerHTML=ST.volumes.map(v=>`<span class="vol" data-v="${esc(v)}" onclick="$('#fPath').value=this.dataset.v"><svg><use href="#i-disk"/></svg>${esc(v.split('/').pop())}</span>`).join('')||'<span class="muted">No se detectan discos en /Volumes.</span>';
   if(!ST.mutagen)$('#scanBox').innerHTML+='<div class="alert r">Falta instalar <b>mutagen</b> para leer género y BPM. Ejecuta el instalador de nuevo.</div>';
-  if(s.running||B.running){clearTimeout(status._t);status._t=setTimeout(()=>{status();if($('#p-lib').classList.contains('on'))loadTracks()},1500)}
+  if(s.running||B.running||W){clearTimeout(status._t);status._t=setTimeout(()=>{status();if($('#p-lib').classList.contains('on'))loadTracks()},1500)}
   else if(status._was){status._was=0;refreshView()}
-  if(s.running||B.running)status._was=1;}
+  if(s.running||B.running||W)status._was=1;}
 function renderBpmCard(){const B=ST.bpm,c=ST.bpm_counts||{};const tag=c.tag||0,auto=c.auto||0,man=c.manual||0,miss=(c.missing||0);
   $('#bpmCard').innerHTML=`<h3>BPM automático</h3>
    <div class="row" style="gap:18px;margin-bottom:12px"><span><b>${tag}</b> <span class="muted">del archivo</span></span><span><b style="color:var(--cyan)">${auto}</b> <span class="muted">calculados ≈</span></span><span><b style="color:var(--amber)">${man}</b> <span class="muted">manuales</span></span><span><b style="color:${miss?'var(--red)':'inherit'}">${miss}</b> <span class="muted">sin BPM</span></span></div>

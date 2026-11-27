@@ -9,7 +9,8 @@ arma el setlist por **momentos** del evento, ordénalo por **género y BPM** y e
 2. En la carpeta descomprimida, haz **clic derecho → Abrir** sobre **`Instalar DJ Selector.command`** y confirma con **Abrir**.
 3. Si aparece un aviso para instalar las "herramientas de línea de comandos", acéptalo y, al terminar, repite el paso 2.
 
-El instalador deja **DJ Selector** en tu **Dock** y en `~/Applications`. Se abre en tu navegador (http://localhost:8765).
+El instalador deja **DJ Selector** en tu **Dock** y en `~/Applications`. Se abre en **su propia ventana** de Mac, con menús y ⌘Q para salir.
+Si prefieres usarla en el navegador: menú **Ver → Abrir en el navegador**, o http://localhost:8765.
 Después puedes borrar el ZIP y la carpeta descargada.
 
 La app funciona como un servicio liviano que se inicia solo al encender el Mac, así el ícono del Dock la abre al instante.

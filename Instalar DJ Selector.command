@@ -105,6 +105,9 @@ fi
 rm -rf "$TMP"
 touch "$APP"
 
+echo "• Creando la ventana propia de la app (puede tardar 1 minuto)…"
+"$PY" "$DEST/app.py" --build-window || true
+
 # Agregar al Dock (si no está)
 if ! defaults read com.apple.dock persistent-apps 2>/dev/null | grep -q "DJ%20Selector.app"; then
   defaults write com.apple.dock persistent-apps -array-add "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://$APP/</string><key>_CFURLStringType</key><integer>15</integer></dict></dict></dict>"

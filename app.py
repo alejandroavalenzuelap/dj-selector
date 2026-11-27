@@ -335,6 +335,72 @@ def restart_soon():
     threading.Thread(target=go, daemon=True).start()
 
 
+# ---------- Ventana propia (macOS) ----------
+APP_BUNDLE = Path.home() / "Applications" / "DJ Selector.app"
+WIN = {"status": "", "error": ""}
+
+LAUNCHER = r"""#!/bin/bash
+PORT=8765
+DIR="$(cd "$(dirname "$0")" && pwd)"
+up() { /usr/bin/curl -s -o /dev/null "http://localhost:$PORT/api/status"; }
+if ! up; then
+  launchctl load -w "$HOME/Library/LaunchAgents/local.djselector.plist" 2>/dev/null
+  launchctl kickstart -k "gui/$(id -u)/local.djselector" 2>/dev/null
+  for i in $(seq 1 40); do up && break; sleep 0.25; done
+fi
+if [ -x "$DIR/DJSelectorWin" ] && [ ! -f "$HOME/.djselector/usar-navegador" ]; then
+  exec "$DIR/DJSelectorWin"
+fi
+if up; then
+  open "http://localhost:$PORT"
+else
+  ERR=$(tail -n 6 "$HOME/.djselector/log.txt" 2>/dev/null | tr '"' "'")
+  osascript -e "display dialog \"DJ Selector no pudo iniciar.\n\n$ERR\" buttons {\"OK\"} with icon caution"
+fi
+"""
+
+
+def build_window_app(force=False):
+    """Compila la ventana nativa dentro de DJ Selector.app (solo macOS, si hay swiftc)."""
+    import hashlib
+    import subprocess
+    if sys.platform != "darwin" or not APP_BUNDLE.exists():
+        return False
+    src = BASE / "static" / "mac" / "DJSelector.swift"
+    if not src.exists():
+        return False
+    macos = APP_BUNDLE / "Contents" / "MacOS"
+    stamp = APP_BUNDLE / "Contents" / "Resources" / "ventana.txt"
+    digest = hashlib.sha1(src.read_bytes() + LAUNCHER.encode()).hexdigest()
+    if not force and stamp.exists() and stamp.read_text().strip() == digest and (macos / "DJSelectorWin").exists():
+        WIN["status"] = "ok"
+        return True
+    WIN.update(status="compilando", error="")
+    cmd = ["xcrun", "swiftc"] if shutil.which("xcrun") else ["swiftc"]
+    tmp = macos / "DJSelectorWin.nuevo"
+    try:
+        r = subprocess.run(cmd + ["-O", "-o", str(tmp), str(src), "-framework", "Cocoa", "-framework", "WebKit"],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as e:
+        WIN.update(status="error", error=str(e))
+        print("Ventana propia: no se pudo compilar:", e, file=sys.stderr, flush=True)
+        return False
+    if r.returncode != 0 or not tmp.exists():
+        WIN.update(status="error", error=r.stdout[-2000:])
+        print("Ventana propia: error de compilación\n" + r.stdout[-4000:], file=sys.stderr, flush=True)
+        return False
+    os.replace(tmp, macos / "DJSelectorWin")
+    launcher = macos / "DJSelector"
+    launcher.write_text(LAUNCHER)
+    launcher.chmod(0o755)
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(digest)
+    os.utime(APP_BUNDLE, None)
+    WIN["status"] = "ok"
+    print("Ventana propia lista", flush=True)
+    return True
+
+
 # ---------- Duplicados ----------
 def trash(path):
     """Mueve un archivo a la Papelera (recuperable). En macOS usa el Finder ("Poner atrás" funciona)."""
@@ -578,7 +644,7 @@ class H(BaseHTTPRequestHandler):
                                   "mutagen": bool(mutagen), "audio": kinds.get("audio", 0),
                                   "video": kinds.get("video", 0), "genres": ng, "events": ne,
                                   "templates": TEMPLATES, "bpm": BPMJ, "bpm_ok": bpmlib.available(),
-                                  "bpm_counts": bs})
+                                  "bpm_counts": bs, "window": WIN})
             if u.path == "/api/duplicates":
                 return self.send(duplicate_groups(con))
             if u.path == "/api/version":
@@ -772,7 +838,12 @@ class H(BaseHTTPRequestHandler):
 
 
 def main():
+    if "--build-window" in sys.argv:
+        ok = build_window_app(force=True)
+        print("✔ Ventana propia creada" if ok else "⚠ No se pudo crear la ventana propia: se usará el navegador")
+        return
     init_db()
+    threading.Thread(target=build_window_app, daemon=True).start()
     if not mutagen:
         print("Aviso: instala 'mutagen' para leer género/BPM de las etiquetas:  pip3 install mutagen")
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)

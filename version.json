@@ -1,8 +1,7 @@
 {
-  "version": "2.3",
+  "version": "2.4",
   "notes": [
-    "Arreglado: el botón «Crear evento» no hacía nada",
-    "Avisos en pantalla cuando algo falla",
-    "La app ya no se traba al guardar mientras escanea un disco grande"
+    "Ventana propia: DJ Selector se abre como una app de Mac, con su ícono en el Dock y menús (⌘Q para salir)",
+    "El PDF y los enlaces externos se abren en tu navegador"
   ]
 }
