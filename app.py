@@ -64,7 +64,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS folders(path TEXT PRIMARY KEY);
         """)
         tcols = {r[1] for r in con.execute("PRAGMA table_info(tracks)")}
-        for c, typ in (("bpm_src", "TEXT DEFAULT ''"), ("bitrate", "INTEGER")):
+        for c, typ in (("bpm_src", "TEXT DEFAULT ''"), ("bitrate", "INTEGER"), ("hidden", "INTEGER DEFAULT 0")):
             if c not in tcols:
                 con.execute(f"ALTER TABLE tracks ADD COLUMN {c} {typ}")
         con.execute("UPDATE tracks SET bpm_src='tag' WHERE bpm IS NOT NULL AND COALESCE(bpm_src,'')=''")
@@ -238,7 +238,7 @@ def bpm_worker(ids, force):
                 q += " AND bpm IS NULL"
             rows = con.execute(q, ids).fetchall()
         else:
-            rows = con.execute("""SELECT id, path, title FROM tracks WHERE bpm IS NULL
+            rows = con.execute("""SELECT id, path, title FROM tracks WHERE bpm IS NULL AND COALESCE(hidden,0)=0
                 AND COALESCE(bpm_src,'') NOT IN ('error','manual') ORDER BY kind, id""").fetchall()
         BPMJ["total"] = len(rows)
         for r in rows:
@@ -425,7 +425,7 @@ def trash(path):
 def duplicate_groups(con):
     used = {r[0] for r in con.execute("SELECT DISTINCT track_id FROM event_tracks")}
     groups = {}
-    for r in con.execute("SELECT * FROM tracks"):
+    for r in con.execute("SELECT * FROM tracks WHERE COALESCE(hidden,0)=0"):
         k = dup_key(r)
         if k:
             groups.setdefault((k, r["kind"]), []).append(dict(r, used=r["id"] in used))
@@ -470,10 +470,10 @@ def find_matches(line, limit=5):
         return []
     words = q.split()
     con = db()
-    rows = con.execute("SELECT * FROM tracks WHERE " + " AND ".join(["norm LIKE ?"] * len(words)),
+    rows = con.execute("SELECT * FROM tracks WHERE COALESCE(hidden,0)=0 AND " + " AND ".join(["norm LIKE ?"] * len(words)),
                        [f"%{w}%" for w in words]).fetchall()
     if not rows:  # búsqueda difusa más amplia
-        rows = con.execute("SELECT * FROM tracks WHERE " + " OR ".join(["norm LIKE ?"] * len(words)),
+        rows = con.execute("SELECT * FROM tracks WHERE COALESCE(hidden,0)=0 AND (" + " OR ".join(["norm LIKE ?"] * len(words)) + ")",
                            [f"%{w}%" for w in words if len(w) > 2] or ["%"]).fetchall()[:3000]
     con.close()
     def score(r):
@@ -632,15 +632,16 @@ class H(BaseHTTPRequestHandler):
             if u.path == "/":
                 return self.send((BASE / "static" / "index.html").read_bytes(), ctype="text/html; charset=utf-8")
             if u.path == "/api/status":
-                n = con.execute("SELECT COUNT(*) FROM tracks").fetchone()[0]
+                n = con.execute("SELECT COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0").fetchone()[0]
+                nh = con.execute("SELECT COUNT(*) FROM tracks WHERE hidden=1").fetchone()[0]
                 folders = [r[0] for r in con.execute("SELECT path FROM folders")]
                 vols = sorted(str(p) for p in Path("/Volumes").glob("*")) if Path("/Volumes").exists() else []
-                kinds = dict(con.execute("SELECT kind, COUNT(*) FROM tracks GROUP BY kind").fetchall())
-                ng = con.execute("SELECT COUNT(DISTINCT genre) FROM tracks WHERE COALESCE(genre,'')<>''").fetchone()[0]
+                kinds = dict(con.execute("SELECT kind, COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0 GROUP BY kind").fetchall())
+                ng = con.execute("SELECT COUNT(DISTINCT genre) FROM tracks WHERE COALESCE(genre,'')<>'' AND COALESCE(hidden,0)=0").fetchone()[0]
                 ne = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
                 bs = dict(con.execute("""SELECT CASE WHEN bpm IS NULL THEN 'missing' ELSE COALESCE(NULLIF(bpm_src,''),'tag') END,
-                    COUNT(*) FROM tracks GROUP BY 1""").fetchall())
-                return self.send({"scan": SCAN, "tracks": n, "folders": folders, "volumes": vols,
+                    COUNT(*) FROM tracks WHERE COALESCE(hidden,0)=0 GROUP BY 1""").fetchall())
+                return self.send({"scan": SCAN, "tracks": n, "hidden": nh, "folders": folders, "volumes": vols,
                                   "mutagen": bool(mutagen), "audio": kinds.get("audio", 0),
                                   "video": kinds.get("video", 0), "genres": ng, "events": ne,
                                   "templates": TEMPLATES, "bpm": BPMJ, "bpm_ok": bpmlib.available(),
@@ -659,9 +660,10 @@ class H(BaseHTTPRequestHandler):
                                   "available": vtuple(rem.get("version")) > vtuple(cur.get("version"))})
             if u.path == "/api/genres":
                 return self.send([dict(r) for r in con.execute(
-                    "SELECT COALESCE(NULLIF(genre,''),'(sin género)') AS genre, COUNT(*) AS n FROM tracks GROUP BY 1 ORDER BY n DESC")])
+                    "SELECT COALESCE(NULLIF(genre,''),'(sin género)') AS genre, COUNT(*) AS n FROM tracks WHERE COALESCE(hidden,0)=0 GROUP BY 1 ORDER BY n DESC")])
             if u.path == "/api/tracks":
-                sql, args = "SELECT * FROM tracks WHERE 1=1", []
+                hid = 1 if q.get("hidden") == "1" else 0
+                sql, args = "SELECT * FROM tracks WHERE COALESCE(hidden,0)=?", [hid]
                 for w in norm(q.get("q", "")).split():
                     sql += " AND norm LIKE ?"; args.append(f"%{w}%")
                 if q.get("genre"):
@@ -817,6 +819,13 @@ class H(BaseHTTPRequestHandler):
                     return self.send({"files": export(eid, b["mode"], b.get("dest"))})
                 con.commit()
                 return self.send({"ok": True})
+            if u.path == "/api/tracks/hide":
+                ids = [int(i) for i in b.get("ids", [])]
+                flag = 1 if b.get("hidden", True) else 0
+                if ids:
+                    con.execute(f"UPDATE tracks SET hidden=? WHERE id IN ({','.join('?' * len(ids))})", [flag, *ids])
+                    con.commit()
+                return self.send({"ok": True, "n": len(ids)})
             m = re.match(r"^/api/tracks/(\d+)$", u.path)
             if m:  # editar género/BPM manualmente (solo en la base de la app, no modifica el archivo)
                 tid = int(m.group(1))

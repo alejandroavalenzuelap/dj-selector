@@ -1,7 +1,7 @@
 {
-  "version": "2.4",
+  "version": "2.5",
   "notes": [
-    "Ventana propia: DJ Selector se abre como una app de Mac, con su ícono en el Dock y menús (⌘Q para salir)",
-    "El PDF y los enlaces externos se abren en tu navegador"
+    "Quitar canciones de la biblioteca, una a una o seleccionando varias (los archivos siguen en tu disco)",
+    "Pestaña «Quitadas de la biblioteca» para restaurarlas, y botón «Deshacer»"
   ]
 }

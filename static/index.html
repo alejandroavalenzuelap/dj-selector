@@ -94,7 +94,7 @@ label.f input,label.f select,label.f textarea{display:block;width:100%;margin-to
 
 /* Track list */
 .tl{border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--panel)}
-.tr{display:grid;grid-template-columns:28px 40px minmax(0,1fr) 120px 56px 52px 84px;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);transition:background .12s}
+.tr{display:grid;grid-template-columns:28px 40px minmax(0,1fr) 120px 56px 52px 60px 36px;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line);transition:background .12s}
 .tr:last-child{border-bottom:0}
 .tr:hover{background:var(--panel2)}
 .tr.head{background:var(--bg2);font-size:11px;text-transform:uppercase;letter-spacing:1.2px;color:var(--dim);font-weight:600;padding:10px 14px}
@@ -237,6 +237,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
 .modal h2{margin:0 0 16px;font-size:20px}
 .modal .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 .toast{position:fixed;top:20px;right:20px;background:var(--panel2);border:1px solid var(--line2);border-left:3px solid var(--green);border-radius:12px;padding:12px 16px;z-index:60;box-shadow:0 14px 40px rgba(0,0,0,.5);transform:translateX(130%);opacity:0;visibility:hidden;transition:.3s;max-width:380px;white-space:pre-line}
+.toast .undo{margin-left:12px;background:none;border:0;color:var(--cyan);font:700 13px Inter,sans-serif;cursor:pointer;text-decoration:underline}
+.tr .hidebtn{opacity:0;transition:.15s}.tr:hover .hidebtn{opacity:1}
 .toast.on{transform:none;opacity:1;visibility:visible}
 .toast.err{border-left-color:var(--red)}
 .dd{position:relative}
@@ -252,7 +254,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
 @media(max-width:900px){
   .app{grid-template-columns:1fr}aside{position:static;height:auto;flex-direction:row;flex-wrap:wrap;padding:12px;align-items:center}
   .logo{padding:0 12px 0 0}nav{display:flex;flex-wrap:wrap}.side-foot{display:none}main{padding:18px 16px 90px}
-  .tr{grid-template-columns:28px 40px minmax(0,1fr) 52px}.tr>:nth-child(4),.tr>:nth-child(5),.tr>:nth-child(7){display:none}
+  .tr{grid-template-columns:28px 40px minmax(0,1fr) 52px 36px}.tr>:nth-child(4),.tr>:nth-child(5),.tr>:nth-child(7){display:none}
   .et{grid-template-columns:20px 40px minmax(0,1fr) 110px 40px}.et>.n,.et>:nth-child(5),.et>:nth-child(6),.et>:nth-child(7){display:none}
   .grid2{grid-template-columns:1fr}.player{left:0}
 }
@@ -279,6 +281,8 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
   <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/></symbol>
   <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></symbol>
+  <symbol id="i-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></symbol>
 </svg>
 
@@ -318,6 +322,7 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
 <!-- BIBLIOTECA -->
 <section class="page" id="p-lib">
   <div class="ph"><div><h1>Biblioteca</h1><p id="libSub">Toda la música encontrada en tus discos.</p></div></div>
+  <div class="tabs" id="libTabs"><a class="on" data-h="0">Canciones<em id="nLibT">0</em></a><a data-h="1">Quitadas de la biblioteca<em id="nHid">0</em></a></div>
   <div class="row">
     <div class="search"><svg><use href="#i-search"/></svg><input id="q" placeholder="Buscar artista, título o archivo…"></div>
     <select id="kind" style="height:42px"><option value="">MP3 + MP4</option><option value="audio">Solo audio</option><option value="video">Solo video</option></select>
@@ -392,7 +397,10 @@ input[type=checkbox]{width:16px;height:16px;accent-color:var(--violet);cursor:po
 
 <div class="selbar" id="selbar"><span><b id="selN">0</b> seleccionadas</span>
   <select id="selEv"></select><select id="selMom"></select>
-  <button class="btn p" id="selAdd">Agregar al evento</button><button class="ib" onclick="clearSel()"><svg><use href="#i-x"/></svg></button></div>
+  <button class="btn p" id="selAdd">Agregar al evento</button>
+  <button class="btn" id="selHide" title="Quita las canciones de la lista de la app. Los archivos siguen en tu disco."><svg><use href="#i-hide"/></svg>Quitar de la biblioteca</button>
+  <button class="btn p" id="selRestore" style="display:none"><svg><use href="#i-undo"/></svg>Restaurar a la biblioteca</button>
+  <button class="ib" onclick="clearSel()"><svg><use href="#i-x"/></svg></button></div>
 <div class="player" id="player"><div class="eq"><i></i><i></i><i></i><i></i></div><div class="t"><div class="ti" id="pT"></div><div class="ar" id="pA"></div></div><div id="pBox" style="flex:1;display:flex;justify-content:center"></div><button class="ib" onclick="closePlayer()"><svg><use href="#i-x"/></svg></button></div>
 <div class="modal" id="modal" onclick="if(event.target==this)closeModal()"><div class="box" id="mbox"></div></div>
 <div class="toast" id="toast"></div>
@@ -412,7 +420,8 @@ let ST={},events=[],cur=null,curData=null,sel=new Set(),genre='',tracksCache=[];
 
 window.addEventListener('unhandledrejection',e=>{toast('⚠ '+(e.reason&&e.reason.message||'Ocurrió un error'),1)});
 window.addEventListener('error',e=>{toast('⚠ '+(e.message||'Ocurrió un error'),1)});
-function toast(m,err){const t=$('#toast');t.textContent=m;t.className='toast on'+(err?' err':'');clearTimeout(t._t);t._t=setTimeout(()=>t.className='toast',3500)}
+function toast(m,err,undo){const t=$('#toast');t.textContent=m;if(undo){const b=document.createElement('button');b.className='undo';b.textContent='Deshacer';b.onclick=()=>{t.className='toast';undo()};t.appendChild(b)}
+  t.className='toast on'+(err?' err':'');clearTimeout(t._t);t._t=setTimeout(()=>t.className='toast',undo?7000:3500)}
 function modal(html){$('#mbox').innerHTML=html;$('#modal').classList.add('on');setTimeout(()=>$('#mbox input')?.focus(),50)}
 function closeModal(){$('#modal').classList.remove('on')}
 document.addEventListener('keydown',e=>{if(e.key=='Escape')closeModal()});
@@ -466,16 +475,27 @@ function trackCells(t,flags=''){return `<div class="cover" style="--h:${hue(t.ar
 async function loadGenres(){const gs=await api('/api/genres');
   $('#genreChips').innerHTML=`<span class="chip ${genre?'':'on'}" data-g="">Todos</span>`+gs.slice(0,30).map(g=>`<span class="chip ${genre==g.genre?'on':''}" data-g="${esc(g.genre)}" style="--gc:${gcol(g.genre=='(sin género)'?'':g.genre)}"><i></i>${esc(g.genre)} <em>${g.n}</em></span>`).join('');
   $$('#genreChips .chip').forEach(c=>c.onclick=()=>{genre=c.dataset.g;loadTracks()})}
-let tq;async function loadTracks(){const p=new URLSearchParams({q:$('#q').value,genre,kind:$('#kind').value});tracksCache=await api('/api/tracks?'+p);
-  const head=`<div class="tr head"><input type="checkbox" id="allChk"><span></span><span>Tema</span><span>Género</span><span>Tipo</span><span style="text-align:right">BPM</span><span style="text-align:right">Duración</span></div>`;
-  $('#tracks').innerHTML=tracksCache.length?head+tracksCache.map(t=>`<div class="tr ${sel.has(t.id)?'sel':''}"><input type="checkbox" data-id="${t.id}" ${sel.has(t.id)?'checked':''}>${trackCells(t)}<span class="kind ${t.kind}">${t.kind=='video'?'MP4':'MP3'}</span>${bpmCell(t)}<span class="dur">${fmt(t.duration)}</span></div>`).join('')
+let libHidden=0;
+$$('#libTabs a').forEach(a=>a.onclick=()=>{libHidden=+a.dataset.h;$$('#libTabs a').forEach(x=>x.classList.toggle('on',x==a));sel.clear();selbar();loadTracks()});
+let tq;async function loadTracks(){const p=new URLSearchParams({q:$('#q').value,genre:libHidden?'':genre,kind:$('#kind').value,hidden:libHidden});tracksCache=await api('/api/tracks?'+p);
+  $('#nLibT').textContent=ST.tracks||0;$('#nHid').textContent=ST.hidden||0;$('#genreChips').style.display=libHidden?'none':'';
+  const head=`<div class="tr head"><input type="checkbox" id="allChk"><span></span><span>Tema</span><span>Género</span><span>Tipo</span><span style="text-align:right">BPM</span><span style="text-align:right">Duración</span><span></span></div>`;
+  const act=t=>libHidden?`<button class="ib" title="Restaurar a la biblioteca" onclick="hideTracks([${t.id}],false)"><svg><use href="#i-undo"/></svg></button>`:`<button class="ib hidebtn" title="Quitar de la biblioteca (el archivo sigue en tu disco)" onclick="hideTracks([${t.id}],true)"><svg><use href="#i-hide"/></svg></button>`;
+  $('#tracks').innerHTML=tracksCache.length?head+tracksCache.map(t=>`<div class="tr ${sel.has(t.id)?'sel':''}"><input type="checkbox" data-id="${t.id}" ${sel.has(t.id)?'checked':''}>${trackCells(t)}<span class="kind ${t.kind}">${t.kind=='video'?'MP4':'MP3'}</span>${bpmCell(t)}<span class="dur">${fmt(t.duration)}</span><div class="acts">${act(t)}</div></div>`).join('')
+   :libHidden?`<div class="empty"><svg><use href="#i-hide"/></svg><div>No has quitado canciones de la biblioteca.</div></div>`
    :`<div class="empty"><svg><use href="#i-music"/></svg><div>${ST.tracks?'No hay resultados para esta búsqueda.':'Tu biblioteca está vacía. Ve a <b>Discos</b>, agrega una carpeta y escanea.'}</div></div>`;
   $$('#tracks input[data-id]').forEach(c=>c.onchange=()=>{const id=+c.dataset.id;c.checked?sel.add(id):sel.delete(id);c.closest('.tr').classList.toggle('sel',c.checked);selbar()});
   const all=$('#allChk');if(all)all.onchange=()=>{tracksCache.forEach(t=>all.checked?sel.add(t.id):sel.delete(t.id));loadTracks();selbar()};
-  $('#libSub').textContent=`${tracksCache.length>=300?'300+':tracksCache.length} resultados · ${ST.tracks||0} archivos en total`;loadGenres()}
+  $('#libSub').textContent=libHidden?'Canciones que quitaste de la lista. Sus archivos siguen en tu disco; puedes restaurarlas cuando quieras.':`${tracksCache.length>=300?'300+':tracksCache.length} resultados · ${ST.tracks||0} archivos en total`;if(!libHidden)loadGenres()}
+async function hideTracks(ids,hide){if(!ids.length)return;await api('/api/tracks/hide',{ids,hidden:hide});ids.forEach(i=>sel.delete(i));selbar();await status();loadTracks();
+  const n=ids.length,txt=n==1?'1 canción':`${n} canciones`;
+  if(hide)toast(`${txt} quitada${n>1?'s':''} de la biblioteca (los archivos siguen en tu disco)`,0,()=>hideTracks(ids,false));
+  else toast(`${txt} restaurada${n>1?'s':''} a la biblioteca`)}
 $('#q').oninput=()=>{clearTimeout(tq);tq=setTimeout(loadTracks,200)};$('#kind').onchange=loadTracks;
 function clearSel(){sel.clear();selbar();loadTracks()}
-function selbar(){$('#selbar').classList.toggle('on',sel.size>0);$('#selN').textContent=sel.size}
+function selbar(){$('#selbar').classList.toggle('on',sel.size>0);$('#selN').textContent=sel.size;
+  ['#selEv','#selMom','#selAdd','#selHide'].forEach(x=>$(x).style.display=libHidden?'none':'');$('#selRestore').style.display=libHidden?'':'none'}
+$('#selHide').onclick=()=>hideTracks([...sel],true);$('#selRestore').onclick=()=>hideTracks([...sel],false);
 async function fillMoments(evSel,momSel){const id=$(evSel).value;momSel=$(momSel);if(!id){momSel.innerHTML='';return}const d=await api('/api/events/'+id);momSel.innerHTML=d.event.moments.map(m=>`<option>${esc(m)}</option>`).join('')+'<option>Por asignar</option>'}
 $('#selEv').onchange=()=>fillMoments('#selEv','#selMom');$('#findTo').onchange=()=>fillMoments('#findTo','#findMom');
 $('#selAdd').onclick=async()=>{const e=$('#selEv').value;if(!e)return newEventModal();await api(`/api/events/${e}/add`,{track_ids:[...sel],section:$('#selMom').value});toast(`${sel.size} temas agregados a ${$('#selEv').selectedOptions[0].text} › ${$('#selMom').value}`);sel.clear();selbar();loadTracks();loadEvents()};

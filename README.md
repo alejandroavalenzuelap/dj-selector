@@ -29,7 +29,7 @@ El BPM calculado se marca con **≈**. Haz clic en cualquier BPM para corregirlo
 |---|---|
 | **Inicio** | Resumen de tu biblioteca y próximos eventos. |
 | **Discos** | Elige tus discos (`/Volumes/...`) o carpetas y pulsa **Escanear**. El escaneo solo lee. Después **calcula el BPM** de las canciones que no lo traen (≈ 1 s por canción, en segundo plano). |
-| **Biblioteca** | Busca, filtra por género o MP3/MP4, escucha con ▶, marca temas y agrégalos a un evento y momento. |
+| **Biblioteca** | Busca, filtra por género o MP3/MP4, escucha con ▶, marca temas y agrégalos a un evento y momento. Con ⊖ (o seleccionando varias) quitas canciones de la lista sin borrar los archivos; se restauran desde la pestaña **Quitadas de la biblioteca**. |
 | **Buscar lista** | Pega la lista del cliente (una canción por línea) y la app encuentra cada archivo en tus discos: 🟢 encontrada, 🟡 dudosa, 🔴 falta. |
 | **Eventos** | Ficha del cliente, setlist por momentos (Recepción, Vals, Fiesta, Hora loca…), lista **No tocar**, ordenar y exportar. |
 | **Duplicados** | Canciones repetidas (mismo artista, título y tipo). Sugiere conservar la de mejor calidad y mueve las demás a la **Papelera** (recuperables con *Poner atrás*). Los eventos pasan a usar la copia conservada. |
