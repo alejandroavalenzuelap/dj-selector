@@ -1,10 +1,6 @@
 {
-  "version": "2.6",
+  "version": "2.7",
   "notes": [
-    "Ignora sonidos del sistema y de las aplicaciones al escanear (clics, alertas, efectos)",
-    "Ignora archivos cortos (menos de 60 s, ajustable en Discos → Filtros del escaneo)",
-    "Limpia sola lo que ya había entrado: solo de la biblioteca, tus archivos no se tocan",
-    "Botones rápidos para agregar Música, Descargas y discos externos",
-    "Arreglado: «Buscar lista» fallaba con algunas palabras cortas"
+    "Exportar a Serato: crea también la carpeta principal «DJ Selector» en cada disco duro"
   ]
 }

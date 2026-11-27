@@ -681,7 +681,10 @@ def export(eid, mode, dest):
         for root, paths in groups.items():
             sub = Path(root) / "_Serato_" / "Subcrates"
             sub.mkdir(parents=True, exist_ok=True)
-            f = sub / f"DJ Selector%%{name}.crate"
+            parent = sub / "DJ Selector.crate"          # carpeta principal en Serato
+            if not parent.exists():
+                parent.write_bytes(serato_crate([]))
+            f = sub / f"DJ Selector%%{name.replace('%', '')}.crate"
             f.write_bytes(serato_crate(paths))
             done.append(str(f))
     return done
