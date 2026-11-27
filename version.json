@@ -1,0 +1,8 @@
+{
+  "version": "2.2",
+  "notes": [
+    "Botón para actualizar la app con un clic",
+    "BPM automático para canciones que no lo traen",
+    "Eliminar duplicados (van a la Papelera, recuperables)"
+  ]
+}
